@@ -37,24 +37,56 @@ shell.html. */}}
   {{template "ui-static-script" .}}
 </head>
 <body class="ui-app">
-{{template "ui-overlay"}}
+{{template "ui-overlay" .}}
 {{template "notice-root" .}}
 {{else}}
   <script defer src="{{static "htmx.min.js"}}"></script>
   <script defer src="{{static "sse.min.js"}}"></script>
 </head>
-<body
-  class="ui-app"
-  hx-ext="sse"
-  sse-connect="/lobby/events"
-  hx-on::sse-error="document.getElementById('connection-overlay').hidden = false; window.grabbagLostHost = true"
-  hx-on::sse-open="if (window.grabbagLostHost) { location.reload(); } else { document.getElementById('connection-overlay').hidden = true }"
->
-{{template "ui-overlay"}}
+<body class="ui-app" hx-ext="sse" sse-connect="/lobby/events">
+{{template "ui-overlay" .}}
 {{template "notice-root" .}}
 {{template "theme-sync" .}}
 <script>
 (function () {
+  var body = document.body;
+  var current = null;
+  var boot = "";
+  var reloading = false;
+
+  function reload() {
+    if (reloading) return;
+    reloading = true;
+    location.reload();
+  }
+
+  function active(ev) {
+    return !reloading && ev.target === body && body.isConnected &&
+      (!current || current === ev.detail.source || current.readyState === EventSource.CLOSED);
+  }
+  body.addEventListener("htmx:sseError", function (ev) {
+    if (!active(ev)) return;
+    current = ev.detail.source;
+    grabbagConnection.lost(current);
+  });
+  body.addEventListener("htmx:sseClose", function (ev) {
+    if (ev.detail.source !== current) return;
+    current = null;
+    grabbagConnection.clear();
+  });
+  body.addEventListener("htmx:sseOpen", function (ev) {
+    if (!active(ev) || ev.detail.source.readyState !== EventSource.OPEN) return;
+    current = ev.detail.source;
+    if (grabbagConnection.clear()) reload();
+  });
+
+  // A fast host restart can finish before the overlay appears.
+  document.getElementById("theme-sync-host").addEventListener("htmx:afterSwap", function (ev) {
+    var id = ev.detail.xhr.getResponseHeader("X-GrabBag-Boot");
+    if (boot && id && id !== boot) reload();
+    if (id) boot = id;
+  });
+
   function applyTheme(value) {
     if (value === "neon-light" || value === "neon-dark") {
       document.documentElement.setAttribute("data-theme", value);
@@ -124,6 +156,56 @@ document.addEventListener("DOMContentLoaded", function () {
     <p>Waiting to hear from the machine on the table.</p>
   </div>
 </div>
+{{if not .Static}}
+<script>
+// The shell and htmx each own their stream. Show the warning only after
+// three seconds down in a visible page, even across repeated failures.
+window.grabbagConnection = (function () {
+  var overlay = document.getElementById("connection-overlay");
+  var failed = null;
+  var timer = null;
+  var away = false;
+
+  function sync() {
+    if (!failed || document.hidden || away) {
+      clearTimeout(timer);
+      timer = null;
+      if (!overlay.hidden) overlay.hidden = true;
+    } else if (!timer && overlay.hidden) {
+      timer = setTimeout(function () {
+        timer = null;
+        if (failed && failed.readyState !== EventSource.OPEN && !document.hidden && !away) {
+          overlay.hidden = false;
+        }
+      }, 3000);
+    }
+  }
+
+  document.addEventListener("visibilitychange", sync);
+  window.addEventListener("pagehide", function () {
+    away = true;
+    sync();
+  });
+  window.addEventListener("pageshow", function () {
+    away = false;
+    sync();
+  });
+  return {
+    lost: function (source) {
+      failed = source;
+      sync();
+    },
+    // Operator pages reload only if the warning was visible or the boot changed.
+    clear: function () {
+      var shown = !overlay.hidden;
+      failed = null;
+      sync();
+      return shown;
+    }
+  };
+})();
+</script>
+{{end}}
 {{end}}
 
 {{/* notice-root is the toast markup. static/notice.js runs the queue and

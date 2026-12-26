@@ -79,7 +79,9 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request, allow map[string]boo
 	h.subscribe(subscriber)
 	defer h.unsubscribe(subscriber)
 
-	_, _ = fmt.Fprint(w, ": connected\n\n")
+	// Chromium's default retry races the 3s connection overlay. Give the
+	// first reconnect time to finish before the warning appears.
+	_, _ = fmt.Fprint(w, ": connected\nretry: 1000\n\n")
 	flusher.Flush()
 
 	pings := time.NewTicker(pingInterval)
