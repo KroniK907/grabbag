@@ -99,7 +99,6 @@
   var opened = false;
   var switching = false;
   var down = false;
-  var downTimer = null;
   var retryTimer = null;
   var retryDelay = 1000;
 
@@ -898,6 +897,7 @@
       return;
     }
     reloading = true;
+    grabbagConnection.clear();
     if (testMode) {
       pushReload(reason);
     }
@@ -1000,13 +1000,6 @@
     dispatch(name, data);
   }
 
-  function overlay(on) {
-    var el = document.getElementById("connection-overlay");
-    if (el) {
-      el.hidden = !on;
-    }
-  }
-
   function connect(url) {
     if (retryTimer) {
       native.clearTimeout.call(window, retryTimer);
@@ -1014,6 +1007,10 @@
     }
     if (source) {
       source.close();
+    }
+    if (url !== streamURL) {
+      down = false;
+      grabbagConnection.clear();
     }
     streamURL = url;
     names = {};
@@ -1028,43 +1025,36 @@
   }
 
   function onOpen() {
-    var recovered = down;
+    if (this !== source || reloading) {
+      return;
+    }
+    var quiet = (!opened || switching) && !down;
+    opened = true;
+    switching = false;
     down = false;
     retryDelay = 1000;
-    if (downTimer) {
-      native.clearTimeout.call(window, downTimer);
-      downTimer = null;
-    }
-    overlay(false);
+    grabbagConnection.clear();
     // The first open is quiet unless the stream failed before it: then the
     // host may have restarted during that outage, so reconcile like any
     // reconnect.
-    if ((!opened && !recovered) || switching) {
-      opened = true;
-      switching = false;
+    if (quiet) {
       if (window.htmx) {
         htmx.trigger(document.body, "htmx:sseOpen", {});
       }
       return;
     }
-    opened = true;
     // A reconnect: the host may have restarted, and events may be lost.
     beat();
     request(true);
   }
 
-  // onError shows the overlay only once the stream has stayed down for 3s,
-  // so a blip that reconnects at once does not alarm the room.
   function onError() {
-    if (!down) {
-      down = true;
-      downTimer = later(3000, function () {
-        if (down) {
-          overlay(true);
-        }
-      });
+    if (this !== source || reloading) {
+      return;
     }
-    if (source && source.readyState === EventSource.CLOSED && !retryTimer) {
+    down = true;
+    grabbagConnection.lost(source);
+    if (source.readyState === EventSource.CLOSED && !retryTimer) {
       var wait = retryDelay;
       retryDelay = Math.min(retryDelay * 2, 10000);
       retryTimer = later(wait, function () {

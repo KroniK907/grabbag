@@ -109,6 +109,7 @@ type BoardExtras struct {
 type Config struct {
 	AdminCookieName string
 	Events          *hub.Hub
+	Boot            string
 	JoinURL         func(*http.Request) string
 	PasswordMatches func(encodedHash, password string) bool
 	SecureCookie    func(*http.Request) bool
@@ -145,6 +146,7 @@ type Lobby struct {
 	sql             *sql.DB
 	adminCookieName string
 	events          *hub.Hub
+	boot            string
 	joinURL         func(*http.Request) string
 	passwordMatches func(encodedHash, password string) bool
 	secureCookie    func(*http.Request) bool
@@ -185,6 +187,7 @@ func New(db *store.DB, config Config) (*Lobby, error) {
 		sql:             db.SQL(),
 		adminCookieName: config.AdminCookieName,
 		events:          config.Events,
+		boot:            config.Boot,
 		joinURL:         config.JoinURL,
 		passwordMatches: config.PasswordMatches,
 		secureCookie:    config.SecureCookie,
@@ -915,6 +918,8 @@ func (l *Lobby) themeSync(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not read the theme.", http.StatusInternalServerError)
 		return
 	}
+	// Operator pages fetch the theme on every SSE open, including the first.
+	w.Header().Set("X-GrabBag-Boot", l.boot)
 	l.render(w, "theme-sync-node", chrome, http.StatusOK)
 }
 

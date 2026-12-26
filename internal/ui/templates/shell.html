@@ -31,7 +31,7 @@ stage in shell-phone-frame. */}}
   {{end}}
 </head>
 <body class="ui-app ui-shell" data-shell-surface="{{.Surface}}">
-{{template "ui-overlay"}}
+{{template "ui-overlay" .}}
 {{template "notice-root" .}}
 <div id="shell-spin" class="shell-spin" role="status" hidden>
   <div class="ui-spin" aria-hidden="true"></div>

@@ -47,6 +47,7 @@ func newHandler(db *store.DB, lanJoinURL string, catalog []games.Factory) (http.
 	room, err := lobby.New(db, lobby.Config{
 		AdminCookieName: adminCookieName,
 		Events:          events,
+		Boot:            rt.boot,
 		JoinURL: func(r *http.Request) string {
 			return joinURLForRequest(r, lanJoinURL)
 		},
